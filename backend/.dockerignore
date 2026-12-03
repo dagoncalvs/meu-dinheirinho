@@ -1,0 +1,12 @@
+# Nada aqui precisa entrar na imagem — e segredo nenhum pode entrar.
+node_modules
+dist
+.git
+.env
+.env.*
+*.log
+.DS_Store
+docker-compose*.yml
+Dockerfile
+.dockerignore
+*.md

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.log
+
+# Certificado Origin CA da Cloudflare (passo 5.2 do padrão de segurança).
+# A chave privada nunca vai para o git sem criptografia.
+goncalvescode.pem
+goncalvescode.key
+*.key

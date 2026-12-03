@@ -1,0 +1,71 @@
+# Base de PRODUÇÃO. Seguro por padrão: nada publica porta na interface pública.
+#
+# Regra que organiza este arquivo (Passo 7 do padrão de segurança): porta
+# publicada por container cria regra de NAT no iptables que é avaliada ANTES do
+# UFW. "ufw status" diria que a porta está fechada enquanto ela está aberta para
+# a internet inteira. Por isso o banco não publica porta nenhuma e a API publica
+# só em 127.0.0.1, onde o nginx do host a alcança.
+#
+#   produção:        docker compose up -d
+#   desenvolvimento: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: meu-dinheirinho-db
+    restart: unless-stopped
+    environment:
+      # Sem valor padrão de propósito: compose falha se o .env não estiver lá,
+      # em vez de subir silenciosamente com senha fraca.
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina no .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?defina no .env}
+      MYSQL_USER: ${MYSQL_USER:?defina no .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?defina no .env}
+    # Sem `ports:`. Quem fala com o banco é a API, pela rede interna.
+    networks: [back]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: meu-dinheirinho-api:latest
+    container_name: meu-dinheirinho-api
+    restart: unless-stopped
+    environment:
+      # Dentro da rede do compose o host do banco é o NOME DO SERVIÇO, não
+      # localhost — por isso a URL aqui é montada, e não copiada do .env de dev.
+      DATABASE_URL: mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}
+      PORT: 3000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?defina no .env}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-20m}
+      REFRESH_TOKEN_EXPIRES_IN_DAYS: ${REFRESH_TOKEN_EXPIRES_IN_DAYS:-30}
+      NODE_ENV: production
+    ports:
+      # SEMPRE com 127.0.0.1. Sem isso, publica em 0.0.0.0 e contorna o UFW.
+      - "127.0.0.1:3000:3000"
+    networks: [front, back]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1.0
+
+networks:
+  front: {}            # a API precisa de saída (nada hoje, mas é a rede de borda)
+  back:
+    internal: true     # o banco não tem rota para a internet
+
+volumes:
+  mysql_data:

@@ -1,0 +1,21 @@
+# Sobreposição de DESENVOLVIMENTO. Use explicitamente:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d mysql
+#
+# Explícito de propósito: um `docker-compose.override.yml` seria carregado
+# sozinho e, se fosse parar na VM por engano, abriria o banco sem ninguém notar.
+#
+# No dia a dia a API roda na máquina pelo `npm run dev` (recarga automática),
+# então só o banco sobe em container — e precisa estar alcançável pelo host.
+
+services:
+  mysql:
+    ports:
+      # 127.0.0.1 e não "3306:3306": alcançável pelo Prisma e pelo Studio na sua
+      # máquina, inalcançável de fora dela.
+      - "127.0.0.1:3306:3306"
+    networks: [back, front]   # no dev o banco também fica na rede de borda
+
+  api:
+    # A API não sobe em container no desenvolvimento.
+    profiles: ["nao-usar-no-dev"]

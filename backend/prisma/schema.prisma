@@ -1,0 +1,374 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+enum TransacaoTipo {
+  DEPOSITO // entrada mediada pelo responsável (positivo)
+  GASTO // saída / retirada (negativo)
+  RECOMPENSA_TAREFA // crédito por tarefa concluída (positivo)
+  RECOMPENSA_QUIZ // crédito por acerto em quiz (positivo)
+  AJUSTE // correção manual do responsável (pos ou neg)
+}
+
+enum TarefaStatus {
+  PENDENTE // criada, ainda não concluída
+  CONCLUIDA // marcada como feita pelo responsável
+  RECOMPENSADA // recompensa já creditada (transação gerada)
+}
+
+// ─────────────────────────────────────────────
+// USUÁRIOS
+// ─────────────────────────────────────────────
+
+model Responsavel {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  senhaHash    String   @map("senha_hash")
+  nome         String?
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  // Chave PIX do responsável, usada só para MONTAR o BR Code estático exibido
+  // no cofrinho. O dinheiro vai direto de quem paga para a conta dele: o
+  // sistema não custodia valor nem intermedeia pagamento em momento algum.
+  // Por isso não há (nem pode haver) confirmação automática — quem registra o
+  // depósito é o responsável, pelo app, como em qualquer outro aporte.
+  chavePixTipo   String? @map("chave_pix_tipo") // CPF | CNPJ | EMAIL | TELEFONE | ALEATORIA
+  chavePixValor  String? @map("chave_pix_valor") // já normalizada para o padrão do BR Code
+  chavePixCidade String? @map("chave_pix_cidade") // campo 60 do BR Code, máx. 15 caracteres
+
+  criancas      Crianca[]
+  refreshTokens RefreshToken[]
+
+  @@map("responsavel")
+}
+
+model RefreshToken {
+  id            Int       @id @default(autoincrement())
+  responsavelId Int       @map("responsavel_id")
+  tokenHash     String    @unique @map("token_hash")
+  expiraEm      DateTime  @map("expira_em")
+  revogadoEm    DateTime? @map("revogado_em")
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  responsavel Responsavel @relation(fields: [responsavelId], references: [id], onDelete: Cascade)
+
+  @@index([responsavelId])
+  @@map("refresh_token")
+}
+
+model Crianca {
+  id                           Int      @id @default(autoincrement())
+  responsavelId                Int      @map("responsavel_id")
+  nome                         String
+  dataNasc                     DateTime @map("data_nasc") @db.Date
+  corAvatar                    String?  @map("cor_avatar") // ex.: "#2563EB", cosmético
+  recompensaPadraoQuizCentavos Int?     @map("recompensa_padrao_quiz_centavos") // sobrescreve o valor por pergunta, se definido
+  quizHabilitado               Boolean  @default(true) @map("quiz_habilitado") // interruptor geral da feature de quiz
+  // Teto de perguntas RESPONDIDAS por dia, definido pelo responsável.
+  // null = sem limite. Conta tentativas (certas e erradas), não recompensas:
+  // o objetivo é dosar o uso, não só o ganho.
+  limiteQuizDiario             Int?     @map("limite_quiz_diario")
+
+  /// Marcador de perfil de linguagem literal, definido pelo responsável.
+  ///
+  /// Ligado, a criança recebe a redação literal da pergunta (`enunciadoTea` e
+  /// companhia) sempre que ela existir. NÃO troca o conjunto de perguntas, não
+  /// mexe na faixa etária e não altera a recompensa: é a MESMA pergunta, a
+  /// mesma habilidade do BCB e a mesma resposta certa, escrita sem exigir
+  /// interpretação de linguagem figurada.
+  ///
+  /// Por que uma coluna na criança e não um catálogo separado: assim ligar e
+  /// desligar o marcador não reinicia o progresso nem faz a mesma pergunta
+  /// pagar duas vezes - a regra anti-farm é por `pergunta_quiz.id`, e o id
+  /// continua sendo o mesmo nos dois perfis.
+  perfilTea Boolean @default(false) @map("perfil_tea")
+
+  porquinhoId Int      @default(1) @map("porquinho_id") // mascote escolhido, ids fixos no firmware
+  criadoEm    DateTime @default(now()) @map("criado_em")
+
+  responsavel      Responsavel              @relation(fields: [responsavelId], references: [id], onDelete: Cascade)
+  dispositivos     Dispositivo[]
+  tarefas          Tarefa[]
+  metas            Meta[]
+  transacoes       Transacao[]
+  tentativas       TentativaQuiz[]
+  preferenciasQuiz PreferenciaQuizCrianca[]
+  pareamentos      PareamentoPendente[]
+
+  @@index([responsavelId])
+  @@map("crianca")
+}
+
+// ─────────────────────────────────────────────
+// PAREAMENTO POR CÓDIGO (RFC 8628 — Device Authorization Grant)
+// ─────────────────────────────────────────────
+
+/// Pareamento em andamento entre um cofrinho e uma criança.
+///
+/// São DOIS códigos, e a separação é o que torna o fluxo seguro:
+///
+/// - `codigoUsuario` é curto (6 dígitos) e aparece na tela do cofrinho para o
+///   responsável digitar no app. É curto porque uma criança/adulto precisa
+///   conseguir ler e digitar; por isso vale poucos minutos e é de uso único.
+/// - `codigoDispositivo` é longo, secreto e nunca é exibido. Só o cofrinho que
+///   iniciou o pareamento o conhece, e é com ele que se consulta o resultado.
+///   Sem esse segundo código, adivinhar os 6 dígitos no momento certo bastaria
+///   para levar o token embora.
+///
+/// Guardamos só o HASH do código do dispositivo, pelo mesmo motivo do token.
+model PareamentoPendente {
+  id                    Int    @id @default(autoincrement())
+  codigoUsuario         String @unique @map("codigo_usuario")
+  codigoDispositivoHash String @unique @map("codigo_dispositivo_hash")
+
+  /// Preenchido quando o responsável reivindica o código no app. Enquanto for
+  /// null, o pareamento está só aguardando.
+  criancaId Int? @map("crianca_id")
+
+  expiraEm    DateTime  @map("expira_em")
+  /// Marcado quando o cofrinho buscou o token. Uso único: depois disso o
+  /// mesmo código não entrega nada.
+  resgatadoEm DateTime? @map("resgatado_em")
+  criadoEm    DateTime  @default(now()) @map("criado_em")
+
+  crianca Crianca? @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+
+  @@index([criancaId])
+  @@map("pareamento_pendente")
+}
+
+// ─────────────────────────────────────────────
+// DISPOSITIVO (ESP32)
+// ─────────────────────────────────────────────
+
+model Dispositivo {
+  id             Int       @id @default(autoincrement())
+  criancaId      Int       @map("crianca_id")
+  tokenHash      String    @unique @map("token_hash") // hash do token de dispositivo
+  apelido        String?
+  volume         Int       @default(50) // 0-100
+  brilho         Int       @default(50) // 0-100
+  pareadoEm      DateTime  @default(now()) @map("pareado_em")
+  ultimoAcessoEm DateTime? @map("ultimo_acesso_em") // atualizado a cada autenticação bem-sucedida do ESP32
+  revogadoEm     DateTime? @map("revogado_em") // se preenchido, token inválido
+
+  crianca Crianca @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+
+  @@index([criancaId])
+  @@map("dispositivo")
+}
+
+// ─────────────────────────────────────────────
+// TAREFAS E METAS
+// ─────────────────────────────────────────────
+
+model Tarefa {
+  id            Int          @id @default(autoincrement())
+  criancaId     Int          @map("crianca_id")
+  descricao     String
+  valorCentavos Int          @map("valor_centavos") // recompensa em centavos (>= 0)
+  status        TarefaStatus @default(PENDENTE)
+  criadoEm      DateTime     @default(now()) @map("criado_em")
+  concluidoEm   DateTime?    @map("concluido_em")
+
+  crianca Crianca @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+
+  @@index([criancaId])
+  @@map("tarefa")
+}
+
+model Meta {
+  id                Int       @id @default(autoincrement())
+  criancaId         Int       @map("crianca_id")
+  descricao         String
+  valorAlvoCentavos Int       @map("valor_alvo_centavos") // objetivo em centavos
+  emoji             String?
+  criadoEm          DateTime  @default(now()) @map("criado_em")
+  atingidoEm        DateTime? @map("atingido_em")
+  resgatadoEm       DateTime? @map("resgatado_em") // preenchido junto com atingidoEm no resgate
+
+  crianca Crianca @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+
+  @@index([criancaId])
+  @@map("meta")
+}
+
+// ─────────────────────────────────────────────
+// LEDGER — FONTE DO SALDO
+// ─────────────────────────────────────────────
+
+model Transacao {
+  id             Int           @id @default(autoincrement())
+  criancaId      Int           @map("crianca_id")
+  tipo           TransacaoTipo
+  valorCentavos  Int           @map("valor_centavos") // + entrada, - saída
+  descricao      String?
+  origemTipo     String?       @map("origem_tipo") // ex.: "tarefa", "quiz"
+  origemId       Int?          @map("origem_id") // id da tarefa/quiz de origem
+  idempotencyKey String?       @unique @map("idempotency_key")
+  criadoEm       DateTime      @default(now()) @map("criado_em")
+
+  crianca Crianca @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+
+  // Impede creditar a mesma recompensa (mesma origem) duas vezes para a mesma
+  // criança. Em MySQL, múltiplos NULL em origem_id são tratados como distintos,
+  // então depósitos/gastos sem origem não colidem entre si.
+  @@unique([criancaId, origemTipo, origemId], name: "uq_origem_por_crianca")
+  @@index([criancaId])
+  @@index([criancaId, criadoEm])
+  @@map("transacao")
+}
+
+// ─────────────────────────────────────────────
+// QUIZ / GAMIFICAÇÃO
+// ─────────────────────────────────────────────
+
+model PerguntaQuiz {
+  id                 Int      @id @default(autoincrement())
+  enunciado          String   @db.Text
+  alternativas       Json // ex.: ["Poupar", "Gastar tudo", "Emprestar"]
+  correta            Int // índice da alternativa correta (0-based)
+  explicacao         String?  @db.Text // mostrada após responder, acertando ou errando
+  faixaEtariaMin     Int      @default(6) @map("faixa_etaria_min")
+  faixaEtariaMax     Int      @default(10) @map("faixa_etaria_max")
+  recompensaCentavos Int      @default(0) @map("recompensa_centavos")
+  ativo              Boolean  @default(true)
+  criadoEm           DateTime @default(now()) @map("criado_em")
+
+  /// Habilidade da Matriz de Educação Financeira do BCB que esta pergunta
+  /// exercita (ex.: "EF04POU04"). Até aqui o código vivia só nos arquivos de
+  /// autoria e o seeder o descartava; agora ele é coluna porque é por ele que
+  /// a pergunta encontra seu ensinamento. Opcional: as perguntas legadas,
+  /// escritas antes da Matriz, não têm código e seguem sem ensinamento.
+  /// Sem foreign key de propósito: o vínculo é LÓGICO, resolvido em código.
+  /// Com FK, toda pergunta só poderia gravar seu código depois que o
+  /// ensinamento daquela habilidade existisse — ou seja, os ~100 textos
+  /// teriam que ser escritos de uma vez antes de qualquer rastreabilidade
+  /// existir no banco. Assim as perguntas carregam o código desde já e os
+  /// ensinamentos chegam no ritmo da revisão pedagógica.
+  codigoBcb String? @map("codigo_bcb") @db.VarChar(12)
+
+  /// Redação literal da MESMA pergunta, servida às crianças com `perfilTea`.
+  ///
+  /// Fundamentação: Kalandadze, Norbury, Nærland e Næss (2018) revisaram 41
+  /// estudos e acharam desvantagem média de g = -0,57 na compreensão de
+  /// linguagem figurada no TEA — diferença que encolhe até deixar de ser
+  /// significativa quando os grupos são pareados por habilidade linguística.
+  /// Ou seja: o enunciado figurado mede linguagem, não educação financeira.
+  ///
+  /// Por que três colunas e não três linhas: pergunta duplicada teria outro
+  /// `id`, e o anti-farm (uma pergunta paga uma vez por criança) é por id.
+  /// Uma criança que mudasse de perfil receberia o mesmo conteúdo de novo e
+  /// seria paga outra vez. Na mesma linha isso não acontece.
+  ///
+  /// Nulo = o enunciado padrão já é literal e serve aos dois perfis. A ordem
+  /// de `alternativasTea` acompanha a de `alternativas`, então `correta` vale
+  /// para as duas — é o que garante que a resposta certa não muda de lugar.
+  enunciadoTea    String? @map("enunciado_tea") @db.Text
+  alternativasTea Json?   @map("alternativas_tea")
+  explicacaoTea   String? @map("explicacao_tea") @db.Text
+
+  tentativas   TentativaQuiz[]
+  preferencias PreferenciaQuizCrianca[]
+
+  @@index([codigoBcb])
+  @@map("pergunta_quiz")
+}
+
+/// Texto que ENSINA, mostrado antes da pergunta.
+///
+/// Por que por habilidade do BCB e não por pergunta: as ~215 perguntas cobrem
+/// ~100 habilidades, então várias perguntas exercitam o mesmo conceito por
+/// ângulos diferentes. Um ensinamento por habilidade faz a criança reencontrar
+/// a mesma ideia em contextos distintos — repetição espaçada — em vez de ler
+/// 215 textos soltos. E torna a rastreabilidade até a Matriz verificável:
+/// cada habilidade tem o seu, e dá para listar.
+///
+/// `paginas` é um array de blocos que cabem na tela do cofrinho SEM rolagem.
+/// A criança avança no próprio ritmo com os botões; nada de scroll, que no
+/// touch resistivo de 320x240 vira toque acidental.
+model Ensinamento {
+  id        Int    @id @default(autoincrement())
+  codigoBcb String @unique @map("codigo_bcb") @db.VarChar(12)
+  eixo      String @db.VarChar(3) // PLA | POU | CRE
+  titulo    String @db.VarChar(60)
+  paginas   Json // ex.: ["Uma meta e um plano...", "Se faltar..."]
+
+  /// Habilidades que precisam ter sido exercitadas ANTES desta, como lista de
+  /// códigos do BCB. É o que transforma 38 textos soltos numa progressão.
+  ///
+  /// Ausubel (1968): material novo só se fixa quando encontra uma ideia
+  /// anterior onde ancorar. Mayer (2009), princípio de pré-treinamento: saber
+  /// os conceitos-chave antes da lição desloca parte do processamento para um
+  /// episódio anterior, e a lição principal chega com menos demanda sobre a
+  /// memória de trabalho. "O que é a fatura" custa caro antes de "o crédito
+  /// não é seu".
+  ///
+  /// Sem foreign key, pelo mesmo motivo de `pergunta_quiz.codigo_bcb`: o
+  /// vínculo é lógico. Com FK seria preciso inserir os 38 na ordem topológica,
+  /// e nenhum ensinamento poderia apontar para habilidade ainda sem texto.
+  requer Json @default("[]")
+
+  /// Profundidade na cadeia de pré-requisitos: 0 é raiz de eixo.
+  ///
+  /// DERIVADO do grafo por `prisma/dados/progressao.ts`, nunca escrito à mão.
+  /// É o MAIOR caminho até uma raiz, porque o nível precisa garantir que todo
+  /// pré-requisito tenha nível estritamente menor — com o menor caminho um nó
+  /// empataria com um pré-requisito seu, e o sorteio ofereceria os dois ao
+  /// mesmo tempo, que é o que a progressão existe para evitar.
+  nivel Int @default(0)
+
+  /// Redação literal, servida a crianças com `perfilTea`. Mesma lógica das
+  /// perguntas: mesmo conteúdo, mesma posição na progressão, sem exigir
+  /// interpretação de sentido figurado. Nulo = o padrão já é literal.
+  tituloTea  String? @map("titulo_tea") @db.VarChar(60)
+  paginasTea Json?   @map("paginas_tea")
+
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  @@index([nivel])
+  @@map("ensinamento")
+}
+
+// Exceção por criança ao catálogo global de perguntas: só existe uma linha
+// aqui quando o responsável desabilita (ou reabilita explicitamente) uma
+// pergunta para um filho específico. Ausência de linha = habilitada (padrão).
+model PreferenciaQuizCrianca {
+  id         Int      @id @default(autoincrement())
+  criancaId  Int      @map("crianca_id")
+  perguntaId Int      @map("pergunta_id")
+  habilitada Boolean  @default(true)
+  criadoEm   DateTime @default(now()) @map("criado_em")
+
+  crianca  Crianca      @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+  pergunta PerguntaQuiz @relation(fields: [perguntaId], references: [id], onDelete: Cascade)
+
+  @@unique([criancaId, perguntaId])
+  @@map("preferencia_quiz_crianca")
+}
+
+model TentativaQuiz {
+  id           Int      @id @default(autoincrement())
+  criancaId    Int      @map("crianca_id")
+  perguntaId   Int      @map("pergunta_id")
+  acertou      Boolean
+  recompensada Boolean  @default(false) // se gerou transação de recompensa
+  criadoEm     DateTime @default(now()) @map("criado_em")
+
+  crianca  Crianca      @relation(fields: [criancaId], references: [id], onDelete: Cascade)
+  pergunta PerguntaQuiz @relation(fields: [perguntaId], references: [id], onDelete: Cascade)
+
+  @@index([criancaId])
+  @@index([perguntaId])
+  @@map("tentativa_quiz")
+}

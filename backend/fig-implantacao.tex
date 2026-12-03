@@ -1,0 +1,64 @@
+% =============================================================================
+% Figura: implantação e redes do back-end.
+%
+% Desenhada em TikZ, sem imagem externa. Usa SOMENTE as bibliotecas que o
+% preâmbulo do artigo já carrega: shapes.geometric (cylinder), arrows.meta
+% (Latex), positioning (above/below/right ... of), fit e backgrounds.
+% Em especial NÃO usa `calc`: nada de coordenadas $(a)!0.5!(b)$.
+%
+% A API aparece DENTRO das duas caixas de rede porque ela é membro das duas; o
+% MySQL aparece só dentro de `back`, que é `internal: true`. É essa relação de
+% contenção que a figura precisa comunicar, e é por isso que a caixa `front`
+% tem recuo menor: para ficar visivelmente aninhada, e não com a mesma borda.
+% =============================================================================
+\begin{figure}[ht]
+\centering
+\footnotesize
+\begin{tikzpicture}[
+  every node/.style={font=\footnotesize},
+  cliente/.style={draw, rounded corners=3pt, align=center,
+                  minimum width=3.3cm, minimum height=1cm},
+  borda/.style={draw, rounded corners=3pt, align=center,
+                minimum width=3.6cm, minimum height=.9cm},
+  servico/.style={draw, align=center, minimum width=3.4cm, minimum height=.95cm},
+  banco/.style={draw, cylinder, shape border rotate=90, aspect=.25,
+                align=center, minimum width=2.4cm, minimum height=1cm},
+  rede/.style={draw, dashed, rounded corners=4pt},
+  fluxo/.style={-{Latex[length=2mm]}, thick},
+  rot/.style={font=\scriptsize, inner sep=2pt},
+]
+
+% A ordem de criação resolve o posicionamento sem `calc`: a API é a origem, o
+% banco vai à direita dela e o nginx é centralizado sobre os dois por xshift.
+\node[servico] (api) {API Node.js + TypeScript\\\scriptsize escuta em \texttt{127.0.0.1:3000}};
+\node[banco, right=1.7cm of api] (db) {MySQL 8.4\\\scriptsize sem porta\\\scriptsize publicada};
+\node[servico, above=2.1cm of api, xshift=2.2cm] (nginx) {\textit{nginx}\\\scriptsize certificado Origin CA};
+\node[borda, above=1.1cm of nginx] (cf) {Cloudflare\\\scriptsize TLS \textit{full (strict)}};
+\node[cliente, above left=1.1cm and .3cm of cf] (cof) {Cofrinho ESP32\\\scriptsize \textit{token} de dispositivo};
+\node[cliente, above right=1.1cm and .3cm of cf] (app) {Aplicativo Flutter\\\scriptsize JWT do responsável};
+
+\draw[fluxo] (cof) -- (cf) node[rot, midway, above left=-1pt and -2pt] {HTTPS};
+\draw[fluxo] (app) -- (cf) node[rot, midway, above right=-1pt and -2pt] {HTTPS};
+\draw[fluxo] (cf) -- (nginx) node[rot, midway, right] {HTTPS};
+\draw[fluxo] (nginx) -- (api) node[rot, midway, right] {\textit{proxy} reverso};
+\draw[fluxo] (api) -- (db) node[rot, midway, above] {rede interna};
+
+\begin{scope}[on background layer]
+  % ORDEM IMPORTA: as redes vêm primeiro e a VPS é ajustada SOBRE a caixa
+  % `back`, não sobre os nós soltos. Antes a VPS usava fit=(nginx)(api)(db),
+  % que mede só os nós - e a `back` se estende 20pt abaixo deles por causa do
+  % inner ysep, então vazava pela borda de baixo. Com fit=(nginx)(back) a
+  % moldura acompanha sozinha qualquer mudança de recuo das redes.
+  \node[rede, inner xsep=9pt, inner ysep=20pt, fill=black!4, fit=(api)(db),
+        label={[rot, anchor=south east]south east:rede \texttt{back} --- \textit{internal}}] (back) {};
+  % Recuo menor que o da caixa `back`, para o aninhamento ficar visível.
+  \node[rede, inner sep=5pt, fill=black!10, fit=(api),
+        label={[rot, anchor=north]south:rede \texttt{front}}] (front) {};
+  \node[draw, rounded corners=4pt, inner sep=15pt, fit=(nginx)(back),
+        label={[rot, anchor=north west]north west:\textbf{VPS}}] (vps) {};
+\end{scope}
+
+\end{tikzpicture}
+\caption{Implantação do \textit{back-end}: o banco de dados permanece em rede interna, sem porta publicada. A API é o único componente presente nas duas redes.}
+\label{fig:infra}
+\end{figure}

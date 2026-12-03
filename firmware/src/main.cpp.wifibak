@@ -1,0 +1,205 @@
+// =============================================================================
+// main.cpp — orquestrador. Deve ficar FINO: só liga os módulos e agenda tarefas.
+// Toda lógica de verdade mora em net/ storage/ services/ ui/.
+//
+// Fluxo atual (fase 1-2): conecta Wi-Fi -> carrega token -> a cada N minutos
+// busca saldo e metas e "desenha" no Serial (SerialUi). Sem display físico.
+// =============================================================================
+#include <Arduino.h>
+
+#include <esp_random.h>  // esp_random(): base da idempotencyKey do quiz
+
+#include "config.h"
+#include "secrets.h"
+
+#include "net/WifiManager.h"
+#include "net/ApiClient.h"
+#include "storage/DeviceStore.h"
+#include "services/DeviceApi.h"
+#include "ui/SerialUi.h"
+
+// A "tela": hoje Serial; troque por OledUi/TftUi quando o display chegar.
+static SerialUi ui;
+
+// Agendador simples e não-bloqueante (nada de delay() grande no loop).
+static unsigned long ultimoSaldo = 0;
+static unsigned long ultimoMetas = 0;
+
+// Buffer de metas (a API devolve um array).
+static const size_t MAX_METAS = 8;
+static Meta metasBuf[MAX_METAS];
+
+// Resolve o token seguindo a ordem de confiança do NVS (Seção 3 do guia).
+static String resolverToken() {
+  // 1) NVS é a fonte da verdade. Se já foi gravado, usa e ignora o secrets.h.
+  if (DeviceStore::hasToken()) {
+    Serial.println("[main] token lido do NVS");
+    return DeviceStore::getToken();
+  }
+
+  // 2) Bootstrap de prototipagem: se o secrets.h tem um token, "semeia" o NVS
+  //    UMA única vez. Nos próximos boots o passo 1 já resolve — pode até apagar
+  //    o token do secrets.h depois, que ele continua funcionando.
+  String semente = String(DEVICE_TOKEN);
+  if (semente.length() > 0) {
+    DeviceStore::setToken(semente);
+    Serial.println("[main] token semeado do secrets.h -> NVS (so na 1a vez)");
+    return semente;
+  }
+
+  // 3) Sem token em lugar nenhum: /device/* vai dar 401 até haver pareamento.
+  return "";
+}
+
+// Quando o token é rejeitado (401), o firmware para de tentar sozinho: não há
+// como se recuperar sem um novo pareamento feito pelo responsável (Seção 5).
+static bool precisaReparear = false;
+
+// Executa uma chamada da API com retry/backoff, mas SÓ em ErroRede (5xx /
+// timeout / sem resposta). 401/403/404 são respostas definitivas e retornam na
+// hora — retentar não mudaria nada. Os intervalos vêm de BACKOFF_MS (config.h).
+// A `chamada` é reexecutada igual a cada tentativa — por isso, no quiz, a
+// idempotencyKey precisa ser gerada FORA daqui (uma vez) e capturada.
+template <typename Fn>
+static ApiStatus comBackoff(Fn chamada, const char* ctx) {
+  for (size_t tentativa = 0; ; tentativa++) {
+    ApiStatus st = chamada();
+    if (st != ApiStatus::ErroRede) return st;   // ok ou erro definitivo
+    if (tentativa >= BACKOFF_LEN) {             // esgotou as esperas
+      Serial.printf("[%s] rede falhou apos %u tentativas; desisto deste ciclo\n",
+                    ctx, (unsigned)(BACKOFF_LEN + 1));
+      return st;
+    }
+    unsigned long espera = BACKOFF_MS[tentativa];
+    Serial.printf("[%s] erro de rede, retry #%u em %lums\n",
+                  ctx, (unsigned)(tentativa + 1), espera);
+    delay(espera);  // bloqueante por enquanto; não-bloqueante é refinamento
+  }
+}
+
+// Centraliza a reação a 401: limpa o token morto do NVS e trava o firmware
+// até um novo pareamento. Retorna true se estava tudo bem, false se travou.
+static bool tratarAuth(ApiStatus st) {
+  if (st == ApiStatus::NaoAutorizado) {
+    precisaReparear = true;
+    DeviceStore::clearToken();  // não adianta reusar um token revogado
+    Serial.println("[main] 401: token invalido/revogado -> parar e reparear "
+                   "(NVS limpo). Sinalizar erro visivel (ex.: LED vermelho).");
+    return false;
+  }
+  return true;
+}
+
+static void atualizarSaldo() {
+  Saldo s;
+  ApiStatus st = comBackoff([&]{ return DeviceApi::getSaldo(s); }, "saldo");
+  if (st == ApiStatus::Ok) ui.mostrarSaldo(s);
+  else                   { ui.mostrarErro(st, "saldo"); tratarAuth(st); }
+}
+
+static void atualizarMetas() {
+  size_t qtd = 0;
+  ApiStatus st = comBackoff([&]{ return DeviceApi::getMetas(metasBuf, MAX_METAS, qtd); }, "metas");
+  if (st == ApiStatus::Ok) ui.mostrarMetas(metasBuf, qtd);
+  else                   { ui.mostrarErro(st, "metas"); tratarAuth(st); }
+}
+
+// ---- Quiz ------------------------------------------------------------------
+// Sem botões físicos ainda, então o quiz é dirigido pelo Serial Monitor:
+// 'q' busca a próxima pergunta; um dígito responde. (Vira leitura de botão
+// na fase do hardware — só o gatilho muda, a lógica abaixo continua igual.)
+static QuizPergunta perguntaAtual;
+static bool         quizAtivo = false;
+
+static void iniciarQuiz() {
+  ApiStatus st = comBackoff([&]{ return DeviceApi::getQuizProxima(perguntaAtual); }, "quiz");
+  if (st == ApiStatus::Ok) {
+    quizAtivo = true;
+    ui.mostrarQuiz(perguntaAtual);
+    Serial.println("[quiz] digite o numero da alternativa pra responder");
+  } else {
+    quizAtivo = false;
+    ui.mostrarErro(st, "quiz");  // 403 = quiz desligado; 404 = sem pergunta
+    tratarAuth(st);
+  }
+}
+
+static void responder(int indice) {
+  if (!quizAtivo) { Serial.println("[quiz] nenhuma pergunta ativa (digite 'q')"); return; }
+  if (indice < 0 || indice >= perguntaAtual.numAlternativas) {
+    Serial.printf("[quiz] indice %d invalido (0..%d)\n",
+                  indice, perguntaAtual.numAlternativas - 1);
+    return;
+  }
+  // REGRA DE OURO (Seção 4): a idempotencyKey nasce UMA vez por tentativa.
+  // Um reenvio por timeout (Fase 5) tem que REUSAR exatamente esta string —
+  // gerar uma nova anularia a proteção anti-farm.
+  String idem = "esp32-" + String(perguntaAtual.id) + "-" + String(esp_random(), HEX);
+
+  QuizResultado res;
+  // idem é capturada por referência e REUSADA em cada retry do backoff — é isso
+  // que garante que um reenvio por timeout não vire uma cobrança/pagamento novo.
+  ApiStatus st = comBackoff(
+      [&]{ return DeviceApi::responderQuiz(perguntaAtual.id, indice, idem, res); },
+      "quiz/responder");
+  if (st == ApiStatus::Ok) {
+    ui.mostrarResultadoQuiz(res);
+    quizAtivo = false;  // tentativa concluída; 'q' pega a próxima pergunta
+  } else {
+    ui.mostrarErro(st, "quiz/responder");
+    tratarAuth(st);
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(3000);  // folga pro Serial Monitor conectar
+
+  DeviceStore::begin();
+  ui.begin();
+  ui.mostrarConectando();
+
+  WifiManager::begin(WIFI_SSID, WIFI_PASSWORD);
+
+  String token = resolverToken();
+  ApiClient::begin(BASE_URL, token);
+  Serial.printf("[main] token %s\n",
+                token.length() ? "carregado" : "AUSENTE (endpoints /device darao 401)");
+
+  // Força um primeiro fetch já no boot.
+  ultimoSaldo = ultimoMetas = 0;
+}
+
+void loop() {
+  WifiManager::tick();
+
+  // Token revogado/ausente: não há como se recuperar sozinho. Fica em estado
+  // de erro (sem bater na API em loop) até um novo pareamento + reboot.
+  if (precisaReparear) {
+    // TODO(hardware): LED vermelho fixo aqui.
+    delay(1000);
+    return;
+  }
+
+  if (WifiManager::isConnected()) {
+    unsigned long agora = millis();
+    if (agora - ultimoSaldo >= POLL_SALDO_MS || ultimoSaldo == 0) {
+      ultimoSaldo = agora;
+      atualizarSaldo();
+    }
+    if (agora - ultimoMetas >= POLL_METAS_MS || ultimoMetas == 0) {
+      ultimoMetas = agora;
+      atualizarMetas();
+    }
+  }
+
+  // Entrada pelo Serial Monitor (faz o papel dos botões por enquanto):
+  //   'q' = buscar próxima pergunta de quiz;  '0'..'9' = responder.
+  if (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'q' || c == 'Q')      iniciarQuiz();
+    else if (c >= '0' && c <= '9') responder(c - '0');
+  }
+
+  delay(50);  // respira; o agendamento real é por millis(), não por delay.
+}

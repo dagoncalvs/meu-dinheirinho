@@ -1,0 +1,968 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{sbc-template}
+\usepackage{graphicx,xurl}
+\usepackage{tabularx,booktabs}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+
+\sloppy
+
+\title{Educação Financeira Infantil Assistida por IoT e Gamificação: Um Ecossistema Integrado com Mediação Parental}
+
+\author{Dã Petronilho Gonçalves\inst{1}}
+\address{
+  Ciência da Computação -- Pontifícia Universidade Católica de Minas Gerais\\
+  (PUC Minas) -- Campus Coração Eucarístico\\
+  Orientador: Ilo Amy Saldanha Rivero
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper reports progress in developing a financial education ecosystem for
+children as part of an undergraduate final project. The solution integrates a
+physical Internet of Things (IoT) device with a touchscreen, a Flutter mobile
+application for parental management, and a back-end API focused on security and
+data persistence. It aims to help children aged 6 to 10 learn financial concepts
+through tangible interactions, active parental mediation, and gamification. In
+this stage, besides completing and integrating the three modules, four kinds of
+evaluation were carried out: functional testing of the endpoints consumed by the
+device, empirical verification of an architectural security property,
+dimensional verification of the interface against the physical display, and two
+exploratory usability sessions with children. Preliminary results indicate that
+the architecture sustains the property of treating the device as untrusted, that
+most defects emerged only at the integration boundaries between modules, and
+that the second usability session revealed limitations not of the interface but
+of the pedagogical model itself: feedback delivered only after an incorrect
+answer does not teach, question wording introduces reading demands unrelated to
+the financial construct being assessed, and digital money remains abstract for
+children in the concrete operational stage. These findings produced changes that
+were implemented and are reported here.
+\end{abstract}
+
+\begin{resumo}
+Este documento apresenta o estado de desenvolvimento de um ecossistema de
+educação financeira infantil, construído ao longo do Trabalho de Conclusão de
+Curso (TCC). A solução integra um dispositivo físico baseado em Internet das
+Coisas (IoT) equipado com tela \textit{touchscreen}, uma aplicação mobile em
+Flutter voltada à gestão parental e uma API back-end orientada à segurança e
+persistência de dados. O trabalho visa apoiar a assimilação de conceitos
+financeiros por crianças de 6 a 10 anos por meio de interações tangíveis,
+mediação parental ativa e mecânicas de gamificação. Nesta etapa, além da
+conclusão dos três módulos e de sua integração ponta a ponta, foram executados
+procedimentos de avaliação de quatro naturezas: testes funcionais dos
+\textit{endpoints} consumidos pelo dispositivo, verificação empírica de uma
+propriedade arquitetural de segurança, verificação dimensional da interface
+contra as restrições físicas do display e duas sessões exploratórias de
+usabilidade com crianças. Os resultados preliminares indicam que a arquitetura
+sustenta a propriedade de não confiança no dispositivo, que a maior parte dos
+defeitos detectados emergiu apenas na integração entre os módulos e que a
+segunda sessão revelou limitações não da interface, mas do próprio modelo
+pedagógico: o retorno fornecido apenas após o erro não ensina, a redação dos
+enunciados introduz demanda de leitura alheia ao construto financeiro avaliado e
+o dinheiro digital permanece abstrato para crianças em estágio operatório
+concreto. Esses achados geraram alterações já implementadas, aqui relatadas.
+\end{resumo}
+
+\section{Introdução}
+
+O Brasil enfrenta um cenário preocupante de baixo letramento financeiro entre sua população adulta, evidenciado pelos altos índices de endividamento e inadimplência registrados nos últimos anos. Parte desse problema tem raízes na infância: crianças brasileiras raramente recebem educação financeira formal na escola, e o tema ainda é pouco abordado no ambiente familiar de forma estruturada. Formar hábitos financeiros saudáveis desde cedo é, portanto, uma necessidade social relevante e pouco atendida.
+
+Nesse contexto, este trabalho apresenta o desenvolvimento de um ecossistema de educação financeira voltado a crianças entre 6 e 10 anos, faixa etária em que conceitos como poupança, gasto e recompensa já podem ser assimilados de forma lúdica e prática. A solução é composta por três componentes integrados: um dispositivo físico baseado em Internet das Coisas (IoT) com tela \textit{touchscreen} embutida, que serve como interface tangível para visualização de saldo, realização de \textit{quizzes} e acompanhamento de metas; uma aplicação mobile desenvolvida em Flutter, por meio da qual os responsáveis gerenciam tarefas, metas e recompensas; e uma API back-end em Node.js, projetada com foco em segurança, autenticação e suporte às entidades do sistema.
+
+O projeto diferencia-se de aplicações similares ao evitar a dependência direta de smartphones pelas crianças, delegando o controle digital aos responsáveis e utilizando o dispositivo IoT \textit{touchscreen} como ponto de interação principal da criança. Estratégias de gamificação são incorporadas para aumentar o engajamento e tornar o aprendizado financeiro uma experiência motivadora e contextualizada no cotidiano familiar.
+
+\subsection{Objetivos}
+
+O objetivo geral deste trabalho é desenvolver e avaliar um ecossistema integrado
+de educação financeira infantil que combine um dispositivo IoT de interação
+tangível, mediação parental por aplicativo mobile e uma API back-end responsável
+pela integridade dos dados financeiros.
+
+Como objetivos específicos, definem-se:
+
+\begin{enumerate}
+    \item projetar uma arquitetura em que o dispositivo operado pela criança não
+    detenha autoridade sobre decisões financeiras, concentrando-as no back-end e
+    na mediação do responsável;
+    \item implementar os três módulos do ecossistema e sua integração,
+    contemplando autenticação distinta para responsável e dispositivo;
+    \item construir uma interface tangível adequada às limitações de um display
+    de 2,8 polegadas e à motricidade de crianças de 6 a 10 anos;
+    \item avaliar o sistema por meio de testes funcionais, verificação de
+    propriedades arquiteturais, verificação dimensional da interface e avaliação
+    exploratória de usabilidade com crianças da faixa etária alvo;
+    \item derivar, a partir dessa avaliação, requisitos de redesenho e de
+    curadoria de conteúdo pedagógico.
+\end{enumerate}
+
+Este artigo está organizado da seguinte forma: a Seção 2 apresenta as motivações
+do trabalho; a Seção 3 traz o referencial teórico e a revisão de trabalhos
+relacionados; a Seção 4 descreve a metodologia e a arquitetura geral; a Seção 5
+detalha a implementação técnica; a Seção 6 descreve os procedimentos de
+avaliação executados; a Seção 7 apresenta e discute os resultados preliminares;
+e a Seção 8 traz as considerações finais e os próximos passos.
+
+\section{Motivações}
+
+A principal motivação deste trabalho está na necessidade de ampliar a educação financeira no país de forma estruturada, prática e acessível. A ausência de formação financeira adequada pode impactar negativamente decisões de consumo, planejamento e poupança ao longo da vida.
+
+Esse cenário é reforçado por dados recentes: o Brasil registrou aproximadamente 73 milhões de pessoas em situação de inadimplência em 2024 \cite{serasa_mapa_2024}. Além disso, cerca de 57 milhões de brasileiros não sabem que estão endividados \cite{serasa_57m_2025}, evidenciando lacunas importantes de letramento financeiro.
+
+O Banco Central do Brasil destaca que a educação financeira é essencial para o desenvolvimento de competências de tomada de decisão consciente e para a promoção do bem-estar financeiro \cite{bcb_cidadania_2023}.
+
+Diante desse contexto, torna-se evidente a necessidade de intervenções educacionais precoces, capazes de promover hábitos financeiros sustentáveis desde a infância.
+
+\section{Referencial Teórico}
+
+Esta seção analisa as bases teóricas e o estado da arte nas áreas de educação financeira infantil, gamificação, Internet das Coisas e mediação parental, fundamentando a construção do ecossistema desenvolvido.
+
+\subsection{Educação Financeira na Primeira Infância}
+
+A urgência do letramento financeiro precoce é destacada por Srinahyanti e Damanik \cite{srinahyanti2023}, que, em sua revisão de literatura, apontam que a introdução desses conceitos na infância é um preditor crítico para a estabilidade econômica na vida adulta. Segundo os autores, a educação financeira não deve ser apenas teórica, mas integrada ao cotidiano da criança. No contexto brasileiro, Ventura \cite{ventura2017} corrobora essa visão, argumentando que hábitos saudáveis de consumo são formados a partir de experiências práticas mediadas. Complementarmente, Silveira e Montoito \cite{silveira2022} analisaram metodologias lúdicas e concluíram que a experimentação física de conceitos abstratos, como ``poupança'' e ``juros'', facilita a internalização do conhecimento por crianças em fase de alfabetização.
+
+Há, contudo, uma restrição cognitiva que condiciona qualquer intervenção nessa
+faixa etária. Segundo Piaget e Inhelder \cite{piaget1978}, crianças entre
+aproximadamente 7 e 11 anos encontram-se no estágio \textbf{operatório
+concreto}: o raciocínio lógico já está disponível, mas permanece ancorado em
+objetos e situações manipuláveis, e a abstração desacompanhada de referente
+concreto ainda é frágil. Dinheiro representado exclusivamente como um número em
+um display é, nesses termos, um símbolo sem objeto. Essa limitação é central
+para a interpretação de um dos achados relatados na Seção 7.5 e delimita até
+onde a tangibilidade da \textit{interface} supre a intangibilidade do
+\textit{saldo}.
+
+Quanto ao conteúdo propriamente dito, o Banco Central do Brasil organiza, no
+âmbito do programa Aprender Valor, uma Matriz de Educação Financeira
+\cite{bcb_matriz_2022} que distribui habilidades ao longo do Ensino Fundamental
+em três eixos: planejamento do uso de recursos, poupança ativa e uso do
+crédito. A existência de um referencial nacional com habilidades codificadas por
+ano escolar permite que a curadoria do conteúdo pedagógico deste trabalho seja
+auditável, e não arbitrária --- propriedade explorada na Seção 5.1.
+
+\subsection{Internet das Coisas e Brinquedos Conectados (IoToys)}
+
+A Internet das Coisas (IoT) aplicada ao público infantil evoluiu para o conceito de \textit{Internet of Toys} (IoToys). Ihamäki e Heljakka \cite{ihamaki2018} investigaram a ``ludificação da educação'' através de brinquedos inteligentes e concluíram que dispositivos físicos conectados aumentam o engajamento pedagógico ao oferecerem \textit{feedback} imediato e personalizado. Contudo, Mascheroni e Holloway \cite{mascheroni2019} alertam em sua análise sobre a dualidade desses dispositivos: embora potencializem habilidades digitais e criatividade, exigem protocolos rigorosos de privacidade e segurança de dados, justificando a necessidade de uma API robusta e segura no back-end desta proposta.
+
+Ainda sobre a interface física, Revelle \cite{revelle2003} argumenta que Interfaces Tangíveis (TUI) permitem o ``melhor de dois mundos'', unindo a exploração de objetos físicos com o poder da tecnologia digital. Esta abordagem fundamentou a escolha de um dispositivo IoT com display \textit{touchscreen} dedicado para este projeto.
+
+\subsection{Gamificação e Engajamento Pedagógico}
+
+A gamificação aplicada à educação financeira infantil vai além da simples diversão. Patil \cite{patil2021} demonstra em seu estudo que o uso de mecânicas de jogo, como progressão e sistemas de recompensas, é eficaz para manter a motivação intrínseca das crianças em tarefas financeiras repetitivas. Souza \cite{souza2022} reforça que, para ser eficaz, a gamificação deve ser contextualizada; neste projeto, isso ocorre ao atrelar tarefas domésticas reais a recompensas virtuais e físicas. Costa \cite{costa2024} complementa que a ludicidade atua como um andaime cognitivo, permitindo que a criança lide com falhas e perdas financeiras em um ambiente controlado e seguro.
+
+Cabe registrar uma tensão de projeto inerente a esse desenho. O trabalho clássico
+de Mischel, Ebbesen e Zeiss \cite{mischel1972} sobre adiamento de gratificação
+mostra que a preferência infantil por recompensa imediata é robusta e que a
+capacidade de adiá-la depende de condições do contexto, não apenas de disposição
+individual. Um ecossistema cujo objetivo pedagógico é justamente ensinar
+poupança --- isto é, adiamento --- mas que distribui recompensas com latências
+distintas entre seus módulos, corre o risco de que o módulo de retorno mais
+imediato concentre o engajamento, deslocando a atenção daquilo que se pretende
+ensinar. Essa hipótese, formulada no projeto, foi observada empiricamente e é
+discutida na Seção 7.5.
+
+\subsection{Mediação Parental e Tecnologias Educacionais}
+
+O papel dos responsáveis é o diferencial crítico em soluções tecnológicas infantis. Livingstone et al. \cite{livingstone2017} estabeleceram um \textit{framework} de estratégias de mediação parental, destacando que a ``mediação ativa'' (discutir e participar do uso da tecnologia com a criança) gera melhores resultados de aprendizado do que a simples restrição de tempo de tela. Zahra et al. \cite{zahra2025} analisaram o impacto dessa mediação e concluíram que ferramentas que promovem a interação entre pais e filhos, como a aplicação mobile em Flutter desenvolvida neste TCC, fortalecem o desenvolvimento socioemocional e a literacia digital da criança. Por fim, Yeggus et al. \cite{yeggus2023} afirmam que a integração entre hardware, software e participação familiar é a chave para a eficácia de novas tecnologias educacionais.
+
+\subsection{Avaliação de Usabilidade com Crianças}
+
+Avaliar interfaces destinadas a crianças exige adaptações metodológicas
+relevantes. Hanna, Risden e Alexander \cite{hanna1997} apontam que protocolos
+concebidos para adultos são inadequados nessa população: crianças pequenas têm
+dificuldade em verbalizar raciocínio durante a execução de tarefas, cansam-se
+rapidamente e tendem a responder de forma complacente ao avaliador. Os autores
+recomendam sessões curtas, tarefas concretas e observação do comportamento em
+detrimento da entrevista.
+
+Markopoulos e Bekker \cite{markopoulos2003} sistematizam a escolha de métodos
+conforme a faixa etária, evidenciando que, abaixo dos sete anos, a observação
+direta supera técnicas verbais em confiabilidade. Druin \cite{druin1999}, por
+sua vez, propõe a \textit{Cooperative Inquiry}, em que a criança participa como
+parceira de projeto e não apenas como sujeito de teste, abordagem que fundamenta
+ciclos iterativos de refinamento a partir de sua reação à interface.
+
+Quanto ao número de participantes, Nielsen \cite{nielsen2000} argumenta que
+avaliações de caráter formativo --- cujo propósito é orientar decisões de
+projeto, e não medir desempenho --- revelam a maior parte dos problemas de
+usabilidade com poucos participantes, uma vez que os defeitos mais graves tendem
+a se manifestar já nas primeiras observações. Essa distinção entre avaliação
+formativa e somativa delimita o escopo e as limitações do procedimento adotado
+neste trabalho, descrito na Seção~6.
+
+Além do protocolo, a literatura oferece parâmetros dimensionais objetivos para
+interfaces infantis. Vatavu, Cramariuc e Schipor \cite{vatavu2015} mediram
+experimentalmente o desempenho de toque de crianças de 3 a 6 anos e relacionaram
+a precisão obtida ao desenvolvimento motor, evidenciando que alvos dimensionados
+para adultos produzem taxas de erro elevadas nessa população. Em síntese
+orientada a projeto, a Nielsen Norman Group \cite{nng_children} recomenda alvos
+de toque de ao menos 2~cm $\times$ 2~cm para crianças pequenas --- cerca de
+quatro vezes a área mínima usualmente indicada para adultos. Esses valores
+permitem verificar dimensionalmente uma interface antes de submetê-la a
+usuários, procedimento descrito na Seção 6.4.
+
+\subsection{Trabalhos Relacionados}
+
+O mercado de soluções de educação financeira infantil pode ser organizado em
+duas vertentes. A primeira é composta por aplicativos associados a cartões
+pré-pagos, como Greenlight \cite{greenlight2024} e GoHenry \cite{gohenry2024},
+que oferecem aos responsáveis controles de gasto e visibilidade sobre
+transações. No contexto brasileiro, Tindin \cite{tindin2021} e Mesadinha
+\cite{mesadinha2024} seguem modelo semelhante, acrescentando elementos de
+gamificação e vinculação entre tarefas domésticas e mesada. A segunda vertente,
+bem menos numerosa, explora a materialidade do dinheiro: o ERNIT
+\cite{ernit2017}, cofre inteligente conectado, associa metas de poupança a
+estímulos luminosos no próprio objeto físico.
+
+A limitação central da primeira vertente, para a faixa etária aqui considerada,
+é a dependência de um \textit{smartphone} operado pela própria criança ---
+pressuposto que conflita tanto com as recomendações de mediação parental
+discutidas na Seção 3.4 quanto com a realidade de crianças em fase de
+alfabetização. Já o ERNIT, embora ofereça interface física, concentra a
+interação em sinalização luminosa e não disponibiliza mecânicas pedagógicas
+ativas, como \textit{quizzes} ou acompanhamento detalhado de tarefas.
+
+A Tabela~\ref{tab:relacionados} sintetiza a comparação, tomando por base a
+documentação pública de cada produto. A proposta deste trabalho distingue-se por
+reunir, em um mesmo ecossistema, interface física dedicada, independência de
+\textit{smartphone} para a criança, mediação parental em aplicativo próprio e
+conteúdo pedagógico ativo, com arquitetura documentada e adequada ao contexto
+brasileiro.
+
+\begin{table}[ht]
+\centering
+\caption{Comparação entre soluções de educação financeira infantil.}
+\label{tab:relacionados}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccccc@{}}
+\toprule
+\textbf{Solução} & \textbf{Interface} & \textbf{Sem} & \textbf{Mediação} & \textbf{Conteúdo} & \textbf{Brasil} \\
+                 & \textbf{física}    & \textbf{\textit{smartphone}} & \textbf{parental} & \textbf{pedagógico} & \\ \midrule
+Greenlight \cite{greenlight2024} & Não & Não & Sim & Limitado & Não \\
+GoHenry \cite{gohenry2024}       & Não & Não & Sim & Limitado & Não \\
+Tindin \cite{tindin2021}         & Não & Não & Sim & Sim      & Sim \\
+Mesadinha \cite{mesadinha2024}   & Não & Não & Sim & Parcial  & Sim \\
+ERNIT \cite{ernit2017}           & Sim & Sim & Parcial & Limitado & Não \\
+\textbf{Este trabalho}           & \textbf{Sim} & \textbf{Sim} & \textbf{Sim} & \textbf{Sim} & \textbf{Sim} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Metodologia}
+
+O desenvolvimento do ecossistema segue a metodologia ágil Kanban, organizando as
+tarefas em ciclos iterativos de implementação, integração e avaliação. A
+condução do trabalho combina engenharia de software e de hardware com
+procedimentos de avaliação de naturezas distintas, detalhados na Seção~6.
+
+\subsection{Princípio Arquitetural Norteador}
+
+A decisão de projeto que organiza todo o ecossistema é o tratamento do
+dispositivo da criança como \textbf{território não confiável}. O firmware não
+decide nada sobre dinheiro: ele exibe dados fornecidos pela API e envia
+intenções --- ``a criança escolheu a alternativa X'', ``a criança declara ter
+feito a tarefa Y''. Toda decisão sobre crédito, validação de resposta e cálculo
+de recompensa ocorre no back-end.
+
+Essa escolha tem duas consequências diretas. A primeira é de segurança: caso o
+dispositivo seja comprometido ou clonado, o pior efeito possível é o consumo da
+cota de requisições do próprio \textit{token}, jamais a fabricação de saldo. A
+segunda é pedagógica: a confirmação de uma tarefa permanece sob
+responsabilidade do adulto, preservando a mediação parental discutida na Seção
+3.4 como parte do mecanismo, e não como camada acessória.
+
+\subsection{Arquitetura Geral do Ecossistema}
+
+A Figura~\ref{fig:arquitetura} ilustra a arquitetura integrada do ecossistema, destacando os fluxos de comunicação entre o aplicativo mobile, a API back-end e o dispositivo IoT equipado com tela \textit{touchscreen}.
+
+\begin{figure}[ht]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={
+    rectangle, rounded corners=6pt, draw,
+    minimum width=3.4cm, minimum height=1.2cm,
+    align=center, font=\small
+  },
+  actor/.style={
+    rectangle, rounded corners=6pt, draw, dashed,
+    minimum width=3.2cm, minimum height=1.1cm,
+    align=center, font=\small\itshape
+  },
+  arrow/.style={-{Stealth[length=6pt]}, thick},
+  darrow/.style={{Stealth[length=6pt]}-{Stealth[length=6pt]}, thick},
+  lbl/.style={font=\footnotesize, fill=white, inner sep=2pt}
+]
+
+%% Nós principais
+\node[box,  fill=orange!15] (esp32)  at (0,    0)   {Dispositivo IoT\\(ESP32 + Display Touch)};
+\node[box,  fill=gray!15]   (api)    at (6.0,  0)   {API Back-end\\(Node.js + Database)};
+\node[box,  fill=green!15]  (app)    at (12.0, 0)   {App Mobile\\(Flutter)};
+
+\node[actor, fill=blue!10]  (crianca) at (0,   -2.8) {Crian\c{c}a\\(6--10 anos)};
+\node[actor, fill=blue!10]  (pais)    at (12.0,-2.8) {Respons\'{a}veis};
+
+%% Setas de comunicação
+\draw[darrow] (esp32) -- node[lbl, above]{Wi-Fi / HTTPS} (api);
+\draw[darrow] (api)   -- node[lbl, above]{REST / JWT}     (app);
+
+%% Interações dos usuários
+\draw[arrow] (crianca) -- node[lbl, right]{\shortstack{Intera\c{c}\~{a}o\\Touch/Tang\'{i}vel}} (esp32);
+\draw[arrow] (pais)    -- node[lbl, left]{\shortstack{Gest\~{a}o\\Parental}}                  (app);
+
+\end{tikzpicture}
+}
+\caption{Arquitetura e fluxo de dados do ecossistema de educação financeira infantil.}
+\label{fig:arquitetura}
+\end{figure}
+
+\subsection{Procedimentos de Avaliação}
+
+A avaliação do sistema foi estruturada em quatro frentes complementares:
+
+\begin{enumerate}
+    \item \textbf{Testes funcionais de integração}, verificando o contrato de
+    cada \textit{endpoint} consumido pelo dispositivo;
+    \item \textbf{Verificação de propriedade arquitetural}, comprovando
+    empiricamente que a ação da criança no dispositivo não altera o saldo;
+    \item \textbf{Verificação dimensional da interface}, confrontando o conteúdo
+    efetivamente renderizado com as restrições físicas do display e com os
+    parâmetros de alvo de toque indicados para crianças;
+    \item \textbf{Avaliação exploratória de usabilidade} com crianças da faixa
+    etária alvo, de caráter formativo, conduzida em duas sessões sucessivas
+    separadas pelo redesenho da interface, conforme fundamentação da Seção 3.5.
+\end{enumerate}
+
+A realização de \emph{duas} sessões, e não de uma, é o que permite distinguir,
+nos resultados, os problemas atribuíveis à interface --- corrigidos entre as
+sessões --- daqueles atribuíveis ao modelo pedagógico, que persistiram após o
+redesenho e só se tornaram visíveis quando a interface deixou de ser o obstáculo
+dominante.
+
+\subsection{Cronograma de Conclusão do Trabalho}
+
+A Tabela~\ref{tab:cronograma} detalha a distribuição das atividades. A avaliação
+com usuários foi antecipada em relação ao planejamento original, uma vez que
+seus achados eram condição para o redesenho da interface do dispositivo.
+
+\begin{table}[ht]
+\centering
+\caption{Cronograma de atividades para a etapa final do TCC II (2026).}
+\label{tab:cronograma}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccccc@{}}
+\toprule
+\textbf{Atividade / Etapa (2026)} & \textbf{Jul} & \textbf{Ago} & \textbf{Set} & \textbf{Out} & \textbf{Nov} \\ \midrule
+1. Estruturação da API Back-end e Banco de Dados & \textbf{X} & \textbf{X} & & & \\
+2. Desenvolvimento das Telas Parentais (Flutter) & \textbf{X} & \textbf{X} & & & \\
+3. Conexão ESP32 Touchscreen + Consumo da API & \textbf{X} & \textbf{X} & & & \\
+4. Primeira Avaliação Exploratória de Usabilidade & & & \textbf{X} & & \\
+5. Redesenho da Interface do Dispositivo & & & \textbf{X} & \textbf{X} & \\
+6. Integração Ponta a Ponta e Testes do Sistema & & & X & X & \\
+7. Segunda Avaliação em Campo e Ajustes Derivados & & & & \textbf{X} & \\
+8. Curadoria do Catálogo de Perguntas & & & & X & X \\
+9. Consolidação da Monografia Final & & & X & X & X \\
+10. Revisão e Defesa do TCC2 & & & & & X \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Implementação e Arquitetura do Ecossistema}
+
+Durante a etapa inicial do TCC II, foi executada a construção dos três módulos do ecossistema, avançando da especificação teórica para protótipos funcionais integrados.
+
+\subsection{API Back-end e Modelagem de Dados}
+
+A API foi desenvolvida em Node.js, provendo uma arquitetura RESTful responsável pelo gerenciamento de dados e autenticação baseada em \textit{JSON Web Tokens} (JWT). O banco de dados foi estruturado para suportar o relacionamento entre perfis parentais e infantis, além dos módulos pedagógicos do sistema:
+
+\begin{itemize}
+    \item \textbf{Gestão de Usuários:} Suporte ao cadastro e vinculação entre Responsáveis e Crianças, garantindo isolamento de dados por núcleo familiar.
+    \item \textbf{Módulo de Tarefas e Metas:} Endpoints para criação, atribuição e aprovação de tarefas domésticas, bem como o acompanhamento do progresso financeiro em relação a metas de poupança cadastradas pelos pais.
+    \item \textbf{Módulo de Quiz:} Catálogo de 215 perguntas estratificadas por
+    faixa etária, com habilitação individual por criança e cota diária definida
+    pelo responsável. Cada pergunta referencia uma habilidade da Matriz de
+    Educação Financeira do Banco Central \cite{bcb_matriz_2022}: o catálogo
+    cobre 100 habilidades distintas, distribuídas em 112 perguntas do eixo de
+    planejamento, 65 de poupança ativa e 38 de uso do crédito. Esse
+    referenciamento torna a cobertura pedagógica verificável e substitui a
+    seleção arbitrária de temas por um critério externo ao autor.
+    \item \textbf{Módulo de Ensinamentos:} Entidade introduzida em decorrência
+    da segunda avaliação (Seção 7.5), associando a cada habilidade da Matriz um
+    texto explicativo paginado, exibido \emph{antes} da pergunta correspondente.
+    A associação é feita por habilidade, e não por pergunta, de modo que o mesmo
+    conceito seja reencontrado em contextos distintos ao longo do tempo. O
+    back-end suprime o texto quando a criança já respondeu, no mesmo dia, outra
+    pergunta da mesma habilidade, evitando repetição imediata sem exigir
+    controle de estado no dispositivo.
+\end{itemize}
+
+\subsection{Dispositivo IoT e Interface Tangível (ESP32 + Touchscreen)}
+
+O dispositivo físico foi construído sobre um microcontrolador ESP32
+\cite{espressif2024} integrado a um display TFT de 2,8 polegadas com resolução
+de 320$\times$240 pixels e painel de toque resistivo. A interface gráfica
+utiliza a biblioteca LVGL, e a comunicação com a API emprega requisições HTTP
+com \textit{token} de dispositivo no cabeçalho de autorização.
+
+As decisões de implementação consolidadas no firmware, apresentadas aqui pela
+consequência de projeto que cada uma produz, incluem:
+
+\begin{enumerate}
+    \item \textbf{Provisionamento e persistência de credenciais:} o
+    \textit{token} de dispositivo é armazenado na memória não volátil (NVS) do
+    ESP32, sobrevivendo a reinicializações e regravações do firmware, e nunca
+    reside em código-fonte versionado. A consequência é que a troca de firmware
+    deixa de exigir novo pareamento, condição necessária para iterar a interface
+    entre sessões de avaliação sem reconfigurar o dispositivo a cada ciclo.
+
+    \item \textbf{Aquisição de toque e calibração:} a conversão entre leitura
+    bruta do conversor analógico-digital e coordenada de tela é obtida por
+    calibração de três pontos, persistida em NVS. O terceiro ponto situa-se
+    deliberadamente fora da diagonal, pois dois alvos em cantos opostos produzem
+    a mesma reta de conversão tanto para um painel com eixos alinhados quanto
+    para um painel com eixos trocados. O caso ilustra um princípio de
+    verificação aplicável além deste projeto: um procedimento de teste só
+    distingue duas hipóteses se o estímulo escolhido produzir respostas
+    diferentes sob cada uma delas.
+
+    \item \textbf{Comunicação não bloqueante:} as requisições HTTP são
+    executadas em tarefa dedicada no segundo núcleo do processador, enquanto o
+    núcleo principal permanece responsável pelo desenho da interface e pela
+    leitura do toque. A decisão decorre de observação direta: com as chamadas
+    executadas no laço principal, a interface congelava durante toda a espera de
+    rede, descartando os toques ocorridos no intervalo.
+
+    \item \textbf{Degradação controlada:} o dispositivo mantém em memória o
+    último resumo financeiro confirmado pela API. Em caso de falha de rede, o
+    saldo conhecido permanece visível, acompanhado de indicação explícita de que
+    o dado não está atualizado, em vez de ser substituído por espaço vazio.
+    Falhas transitórias são tratadas com reenvio em intervalos progressivos.
+
+    \item \textbf{Idempotência nas operações de crédito:} o envio de respostas
+    do \textit{quiz} carrega uma chave de idempotência gerada uma única vez por
+    tentativa e reutilizada em eventuais reenvios, de modo que uma instabilidade
+    de rede não produza crédito duplicado.
+
+    \item \textbf{Validação dimensional do conteúdo:} o catálogo de perguntas é
+    verificado, antes da carga no banco, contra a largura real de cada caractere
+    nas fontes efetivamente embarcadas no dispositivo, simulando a quebra de
+    linha da biblioteca gráfica. A motivação e o resultado dessa mudança são
+    tratados na Seção 7.3.
+
+    \item \textbf{Apresentação paginada do ensinamento:} o texto explicativo que
+    antecede cada pergunta é dividido em blocos que cabem na tela sem rolagem,
+    percorridos por botões de avanço e retrocesso. A escolha decorre do descarte
+    deliberado da rolagem como mecanismo de navegação, justificado na Seção 7.3.
+\end{enumerate}
+
+O consumo de recursos do firmware consolidado é de 35,0\% da memória RAM
+disponível e 50,8\% da partição de programa, valores que preservam margem
+para as evoluções previstas.
+
+\subsection{Aplicativo Mobile Parental (Flutter)}
+
+A aplicação mobile, desenvolvida em Flutter para garantir portabilidade multiplataforma, atingiu estágio avançado de desenvolvimento, cobrindo o painel completo de controle dos responsáveis. Dentre as telas e fluxos implementados, destacam-se:
+
+\begin{itemize}
+    \item Autenticação do responsável e cadastro dos perfis dos filhos;
+    \item Dashboard de acompanhamento de saldo, depósitos e extrato de atividades da criança;
+    \item Interface para criação de tarefas com atribuição de valores numéricos,
+    aprovação de cumprimento e devolução da tarefa à condição de pendente,
+    quando o responsável verifica que ela não foi executada;
+    \item Cadastro de objetivos/metas financeiras de longo prazo para acompanhamento conjunto com a criança.
+\end{itemize}
+
+\section{Testes e Procedimentos de Avaliação}
+
+\subsection{Testes Funcionais dos Endpoints do Dispositivo}
+
+A verificação do contrato entre firmware e API foi conduzida antes da existência
+das telas correspondentes, por meio de um instrumento de diagnóstico embarcado
+que expõe, pela porta serial, comandos para acionar individualmente cada rota
+consumida pelo dispositivo. A abordagem permitiu separar defeitos de comunicação
+de defeitos de interface: um erro observado com o instrumento é,
+necessariamente, de transporte, de contrato ou de interpretação da resposta.
+
+Foram verificadas as dez rotas disponíveis ao dispositivo, contemplando consulta
+de saldo, resumo financeiro, metas, tarefas, extrato, configuração (leitura e
+escrita) e o ciclo completo do \textit{quiz}. A verificação abrangeu tanto os
+casos de sucesso quanto as respostas de negócio previstas, como o código 403
+para \textit{quiz} desabilitado e o 404 para ausência de pergunta elegível, que
+o firmware deve tratar como estados de interface distintos de uma falha de
+conexão.
+
+\subsection{Verificação da Propriedade de Não Confiança no Dispositivo}
+
+O princípio arquitetural descrito na Seção 4.1 estabelece que nenhuma ação
+executada no dispositivo pela criança altera o saldo. Por se tratar da
+propriedade de segurança central do trabalho, ela foi submetida a verificação
+empírica direta.
+
+O procedimento consistiu em registrar o saldo da criança, acionar no dispositivo
+a confirmação de uma tarefa pendente de valor conhecido (R\$ 5,00) e registrar
+novamente o saldo, tanto pela interface do dispositivo quanto por consulta
+independente à base de dados. O estado da tarefa foi igualmente inspecionado
+antes e depois da operação.
+
+\subsection{Primeira Avaliação Exploratória de Usabilidade}
+
+Foi conduzida uma sessão de avaliação exploratória com duas crianças de 6 e 8
+anos, pertencentes ao convívio familiar do autor, na presença dos respectivos
+responsáveis. A sessão teve caráter \textbf{formativo}: seu propósito foi
+orientar decisões de projeto da interface do dispositivo, e não medir desempenho
+ou comprovar eficácia pedagógica.
+
+Seguindo as recomendações de Hanna, Risden e Alexander \cite{hanna1997} quanto à
+inadequação de técnicas verbais para essa faixa etária, adotou-se observação
+direta da execução de tarefas concretas, sem solicitação de verbalização de
+raciocínio. Foram propostas quatro tarefas:
+
+\begin{enumerate}
+    \item localizar a própria meta e identificar quanto ainda falta para
+    atingi-la;
+    \item identificar quais tarefas permanecem pendentes;
+    \item alterar a cor do mascote do dispositivo;
+    \item responder às perguntas do \textit{quiz}.
+\end{enumerate}
+
+Não houve coleta ou armazenamento de dados pessoais, nem registro audiovisual;
+os achados foram consolidados como notas de observação ao final da sessão. As
+limitações decorrentes desse procedimento são discutidas na Seção 7.6.
+
+\subsection{Verificação Dimensional da Interface}
+
+Antes da segunda sessão com usuários, a interface redesenhada foi submetida a
+uma verificação analítica das suas dimensões, de modo a não ocupar tempo de
+observação com crianças em problemas detectáveis sem elas.
+
+O display de 2,8 polegadas com 320$\times$240 pixels possui diagonal de 400
+pixels, resultando em densidade de 142,9 PPI, ou 5,62 pixels por milímetro.
+Essa constante permite converter qualquer elemento de interface para unidades
+físicas e confrontá-lo com os parâmetros de Vatavu, Cramariuc e Schipor
+\cite{vatavu2015} e da Nielsen Norman Group \cite{nng_children}.
+
+O procedimento abrangeu dois aspectos:
+
+\begin{enumerate}
+    \item \textbf{Dimensionamento dos alvos de toque}, convertendo a altura e a
+    largura de cada elemento acionável para milímetros;
+    \item \textbf{Verificação de ocupação do conteúdo}, medindo a altura
+    efetivamente ocupada por cada pergunta do catálogo quando renderizada nas
+    fontes embarcadas, e comparando-a com a área disponível na tela. A medição
+    utiliza a largura declarada de cada glifo nos arquivos de fonte do próprio
+    firmware, reproduzindo o algoritmo de quebra de linha da biblioteca gráfica.
+\end{enumerate}
+
+\subsection{Segunda Avaliação em Campo}
+
+A segunda sessão foi conduzida em outubro de 2026, em ambiente doméstico, com
+a interface já redesenhada a partir dos achados da primeira. Participaram
+\textbf{[N]} crianças de \textbf{[idades]} anos, na presença dos respectivos
+responsáveis.\footnote{Preencher com o número e as idades efetivas dos
+participantes da sessão.} Manteve-se o caráter formativo e o protocolo de
+observação direta, sem solicitação de verbalização de raciocínio e sem registro
+audiovisual.
+
+A diferença fundamental em relação à primeira sessão é o ponto de partida: com
+os obstáculos de interação removidos, tornou-se possível observar o uso do
+conteúdo pedagógico propriamente dito, e não apenas a navegação. As tarefas
+propostas foram as mesmas da primeira sessão, acrescidas da observação do uso
+espontâneo do dispositivo após a conclusão das tarefas dirigidas.
+
+\section{Resultados Preliminares}
+
+\subsection{Estado de Integração do Ecossistema}
+
+Os três módulos encontram-se implementados e integrados. O back-end expõe as
+rotas de gestão parental e as dez rotas dedicadas ao dispositivo, com contrato
+documentado em especificação OpenAPI. O aplicativo mobile está organizado em
+arquitetura em camadas, com separação entre domínio, dados e apresentação,
+cobrindo autenticação, gestão de crianças, tarefas, metas, transações,
+dispositivos e configuração do \textit{quiz}. O firmware implementa as telas
+previstas no projeto de interface, incluindo o estado de dispositivo não pareado
+e a tela de ensinamento introduzida após a segunda avaliação.
+
+\subsection{Verificação da Propriedade Arquitetural}
+
+O procedimento descrito na Seção 6.2 produziu o resultado esperado: após a
+criança acionar a confirmação da tarefa no dispositivo, o saldo permaneceu
+inalterado em R\$ 57,25, enquanto o estado da tarefa transitou de
+\textit{pendente} para \textit{concluída}, aguardando aprovação do responsável.
+O crédito de R\$ 5,00 somente se efetivou após a aprovação explícita no
+aplicativo parental.
+
+O resultado confirma empiricamente a separação entre \textbf{declaração de
+cumprimento}, atribuída à criança, e \textbf{decisão sobre crédito}, atribuída
+ao responsável e executada pelo back-end. Trata-se da evidência de que o
+princípio enunciado na metodologia não permaneceu no plano da intenção de
+projeto, mas foi efetivamente materializado na implementação.
+
+\subsection{Resultados da Verificação Dimensional}
+
+A verificação descrita na Seção 6.4 produziu dois resultados de naturezas
+distintas, ambos com consequência direta sobre o projeto.
+
+\textbf{Ocupação do conteúdo.} A totalidade das 215 perguntas do catálogo
+excedia a área disponível da tela, exigindo rolagem para que as alternativas
+fossem alcançadas. A menor ocupação medida foi de 201 pixels contra 184
+disponíveis. O mecanismo da falha é instrutivo: o instrumento de validação então
+vigente limitava o texto por \textbf{contagem de caracteres}, proxy inadequado
+para uma fonte proporcional, na qual a sequência ``MMMM'' ocupa 53 pixels e
+``iiii'' ocupa 17. O validador aprovava integralmente um catálogo que a tela não
+comportava.
+
+O achado generaliza para além deste projeto: em sistemas embarcados com
+restrição física de exibição, instrumentos de verificação que operam sobre
+proxies textuais não constituem garantia dimensional. Após a substituição do
+critério por medição em pixels contra as fontes reais, e com o consequente
+redesenho do \textit{layout} e ajuste de doze textos, nenhuma das 215 perguntas
+excede a área disponível.
+
+A rolagem foi eliminada como mecanismo de navegação, e não apenas evitada. Em
+painel resistivo, o gesto de arrastar para ler é indistinguível, para o sistema,
+do gesto de tocar: a criança que arrasta o dedo sobre uma alternativa para
+avançar o texto pode registrar uma resposta não pretendida. A rolagem, nesse
+contexto, não é um incômodo de interação --- é uma fonte de erro de medida.
+
+\textbf{Dimensionamento dos alvos.} Os alvos de toque das alternativas medem
+51,9~mm de largura por 7,8~mm de altura. A largura é confortável; a altura
+situa-se \emph{abaixo} dos 20~mm recomendados pela Nielsen Norman Group
+\cite{nng_children} para crianças pequenas e na faixa em que a literatura de
+desempenho motor \cite{vatavu2015} reporta taxas de erro relevantes.
+
+Registra-se que a restrição é física e não de projeto: a área útil de 2,8
+polegadas não comporta três alternativas com 20~mm de altura somadas ao
+enunciado. O desenho adotado privilegia a largura --- dimensão em que há folga
+--- e aceita a altura reduzida, com a ressalva de que essa é uma limitação
+conhecida do protótipo, discutida na Seção 7.6 e endereçada na Seção 8.
+
+\subsection{Defeitos Identificados na Integração}
+
+A Tabela~\ref{tab:defeitos} sintetiza os defeitos mais significativos
+identificados durante a fase de integração. O padrão observado é o resultado
+mais relevante desta etapa: \textbf{nenhum deles se manifestava nos módulos
+isolados}. Todos emergiram apenas na composição entre firmware, biblioteca
+gráfica, painel de toque e as duas interfaces de usuário.
+
+\begin{table}[ht]
+\centering
+\caption{Defeitos identificados na integração e seus mecanismos de detecção.}
+\label{tab:defeitos}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\hsize=.85\hsize}X>{\hsize=.95\hsize}X>{\hsize=1.2\hsize}X@{}}
+\toprule
+\textbf{Defeito} & \textbf{Detecção} & \textbf{Causa raiz} \\ \midrule
+Inversão dos eixos do painel de toque &
+Instrumentação comparando leitura bruta do conversor com a coordenada resultante &
+Calibração de dois pontos em cantos opostos não distingue painel alinhado de painel com eixos trocados \\
+\addlinespace
+Regiões da tela sem resposta ao toque &
+Correlação entre coordenada registrada e região efetivamente tocada &
+Elementos decorativos da biblioteca gráfica são interativos por padrão e absorvem o evento sem tratá-lo \\
+\addlinespace
+Estado ``concluída'' exibido como ``recompensada'' no aplicativo &
+Comparação entre base de dados, resposta da API e as duas interfaces &
+Mapeamento do enumerado colapsando dois estados distintos em um único valor \\
+\addlinespace
+Perda de resposta ao toque após correção anterior &
+Reincidência do sintoma em sessão subsequente de verificação &
+Exigência de leituras válidas consecutivas em um sinal que oscila durante o contato \\
+\addlinespace
+Sobreposição de texto sobre elementos subjacentes &
+Verificação dimensional (Seção 6.4) e observação em campo &
+Rótulo posicionado por alinhamento absoluto não expande o contêiner que o abriga ao quebrar em mais de uma linha \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Destaca-se que o terceiro defeito tornava inalcançável, no aplicativo, a
+funcionalidade de aprovação de tarefas: por classificar como já recompensada uma
+tarefa apenas declarada como feita, a lista de itens aguardando aprovação
+permanecia permanentemente vazia. A interface existia e estava correta, mas
+nunca recebia dados. O caso ilustra que a verificação independente de cada
+módulo é insuficiente para sistemas ciberfísicos, nos quais um mesmo conceito de
+domínio atravessa três implementações distintas.
+
+O quinto defeito merece registro por sua recorrência: manifestou-se em três
+telas distintas pelo mesmo mecanismo, sempre que o texto fornecido pelo
+responsável --- descrição de tarefa, nome de meta --- excedia a linha única
+prevista no desenho. A correção adotada não foi pontual: um componente de texto
+passa a selecionar, entre as fontes disponíveis, a maior em que o conteúdo caiba
+na região que lhe foi destinada, e os elementos subsequentes são ancorados ao
+fim efetivo do texto, e não a uma coordenada fixa. Trata-se do reconhecimento de
+que, em um sistema cujo conteúdo é inserido por terceiros, o comprimento do
+texto é variável de entrada, não constante de projeto.
+
+\subsection{Achados das Avaliações com Usuários}
+
+A primeira sessão (Seção 6.3) produziu três achados, sintetizados na
+Tabela~\ref{tab:usabilidade}.
+
+\begin{table}[ht]
+\centering
+\caption{Achados da primeira avaliação exploratória e requisitos derivados.}
+\label{tab:usabilidade}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\hsize=1.1\hsize}X>{\hsize=1.15\hsize}X>{\hsize=.75\hsize}X@{}}
+\toprule
+\textbf{Achado} & \textbf{Requisito derivado} & \textbf{Situação} \\ \midrule
+A área de metas concentrou tentativas de toque, por ser assunto de interesse, mas não respondia a nenhuma interação &
+A representação visual deve corresponder ao comportamento: elementos de interesse precisam ser navegáveis &
+Atendido no redesenho \\
+\addlinespace
+Perguntas do \textit{quiz} continham vocabulário desconhecido para a criança de 6 anos &
+Curadoria de vocabulário por faixa etária no catálogo de perguntas &
+Em andamento \\
+\addlinespace
+Nível de dificuldade insuficiente para a criança de 8 anos, com perda de interesse &
+Estratificação de dificuldade por faixa etária &
+Atendido \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+O primeiro achado é o mais expressivo do ponto de vista de projeto. A ruptura de
+expectativa observada --- elementos que atraem a ação da criança sem corresponder
+a ela --- caracteriza uma falha de \textit{affordance} e foi o principal
+motivador da reformulação da interface do dispositivo, que passou a ser projetada
+especificamente para a resolução de 320$\times$240, com navegação explícita entre
+itens e alvos de toque dimensionados conforme a Seção 7.3.
+
+A segunda sessão (Seção 6.5), conduzida com a interface já corrigida, produziu
+quatro achados de natureza distinta, sintetizados na
+Tabela~\ref{tab:usabilidade2}. A distinção é o resultado metodologicamente mais
+relevante desta etapa: removidos os obstáculos de interação, os problemas
+observados deixaram de ser de interface e passaram a ser de
+\textbf{conteúdo, de instrumento de medida e de modelo pedagógico}.
+
+\begin{table}[ht]
+\centering
+\caption{Achados da segunda avaliação em campo e requisitos derivados.}
+\label{tab:usabilidade2}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\hsize=1.1\hsize}X>{\hsize=1.15\hsize}X>{\hsize=.75\hsize}X@{}}
+\toprule
+\textbf{Achado} & \textbf{Requisito derivado} & \textbf{Situação} \\ \midrule
+Crianças questionavam repetidamente onde o dinheiro estava e se de fato o estavam recebendo &
+O saldo precisa de referente verificável fora do display; a materialidade não pode residir apenas na interface &
+Em aberto \\
+\addlinespace
+O módulo de \textit{quiz} concentrou o interesse espontâneo, atribuído pelos responsáveis à recompensa imediata &
+Equalizar a latência de recompensa entre módulos, ou tornar explícito o motivo da espera nos demais &
+Parcialmente atendido \\
+\addlinespace
+Crianças com menos de 7 anos interpretaram incorretamente enunciados com orações separadas por vírgula, alterando o sentido da pergunta &
+Enunciados de período simples para a faixa de 6 a 7 anos &
+Em andamento \\
+\addlinespace
+O retorno fornecido apenas após a resposta não era percebido como ensino &
+Apresentar o conteúdo antes da pergunta, deslocando a função pedagógica do retorno para a exposição &
+Atendido \\
+\addlinespace
+Ritmo de leitura incompatível com o tempo de inatividade, que devolvia a criança à tela de repouso durante a leitura &
+Tempo de inatividade calibrado por leitor iniciante, não por leitor fluente &
+Atendido \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Discussão dos Achados da Segunda Avaliação}
+
+\textbf{A intangibilidade do saldo.} O achado mais significativo é também o que
+mais diretamente interpela a premissa do trabalho. A pergunta reiterada das
+crianças --- onde está o dinheiro, ele é mesmo meu --- indica que a
+tangibilidade oferecida pelo dispositivo é da \emph{interface}, não do
+\emph{objeto}. O projeto adota uma TUI \cite{revelle2003} para aproximar a
+criança de um conceito abstrato, mas o dinheiro permanece um número em um
+display, sem referente manipulável. Interpretado à luz do estágio operatório
+concreto \cite{piaget1978}, o comportamento observado não é ruído: é a resposta
+esperada de uma criança que ainda ancora o raciocínio em objetos.
+
+O achado delimita, portanto, o alcance da proposta: substituir o
+\textit{smartphone} por um objeto dedicado resolve o problema do acesso e da
+mediação, mas não resolve, por si, o da abstração do dinheiro. Caminhos
+possíveis incluem a vinculação do saldo digital a um depósito físico no próprio
+objeto e a ritualização do resgate da meta como evento observável pela criança
+--- ambos registrados na Seção 8.
+
+\textbf{A assimetria de latência entre módulos.} O interesse espontâneo
+concentrou-se no \textit{quiz}, cuja recompensa é creditada na própria sessão,
+em detrimento de tarefas e metas, cujo retorno depende de aprovação parental e
+de acúmulo ao longo de semanas. A observação é consistente com a literatura
+sobre adiamento de gratificação \cite{mischel1972} e expõe uma tensão de projeto
+não trivial: o ecossistema pretende ensinar poupança, mas distribui seu reforço
+mais intenso no módulo de menor latência.
+
+Trata-se de tensão e não de defeito, porque a recompensa imediata é também o que
+sustenta o engajamento inicial. O que a observação recomenda não é suprimi-la,
+mas tornar a espera dos demais módulos inteligível --- tornando visível, por
+exemplo, o motivo pelo qual a tarefa aguarda confirmação. Parte dessa mudança já
+foi implementada: a tela exibida após a declaração de uma tarefa passou a
+explicitar o agente e a condição da recompensa, em primeira pessoa e nomeando o
+responsável, após observar-se que a formulação anterior não era atribuída pela
+criança a nenhum agente determinado.
+
+\textbf{Complexidade sintática como variância alheia ao construto.} A
+dificuldade de crianças abaixo de 7 anos com enunciados contendo orações
+separadas por vírgula tem consequência direta sobre a validade do instrumento.
+Quando a segmentação incorreta altera o sentido da pergunta, o item deixa de
+medir raciocínio financeiro e passa a medir competência de leitura: a resposta
+errada não informa sobre o que a criança sabe de dinheiro.
+
+A inspeção do catálogo quantifica a extensão do problema: na faixa de 6 a 7
+anos, 27 dos 70 enunciados (39\%) são períodos compostos, e 11 (16\%) contêm
+vírgula separando orações. Um exemplo ilustra o mecanismo: em ``Qual destes é um
+bem, uma coisa que dá para pegar?'', o aposto introduzido pela vírgula pode ser
+lido como item independente. O requisito derivado --- período simples para a
+faixa de 6 a 7 anos --- é, assim, verificável e auditável sobre o catálogo, e
+não uma recomendação genérica de ``simplificar a linguagem''.
+
+\textbf{Retorno posterior ao erro não é ensino.} A observação de que o texto
+explicativo exibido após a resposta não era percebido como ensino motivou a
+alteração estrutural descrita na Seção 5.1: o conteúdo passou a ser apresentado
+\emph{antes} da pergunta, que assume função de verificação.
+
+A decisão merece qualificação, pois a literatura não é unânime. O efeito de
+pré-teste indica que responder antes de estudar pode favorecer a retenção mesmo
+quando a resposta está incorreta. Três condições deste contexto, contudo,
+desfavorecem esse arranjo: o erro aqui não é gratuito, pois implica perda de
+recompensa, colocando o erro produtivo em conflito com a mecânica de incentivo;
+a evidência de pré-teste é majoritariamente obtida com participantes mais
+velhos; e, tratando-se de conceitos inéditos para a criança, a escolha entre três
+alternativas aproxima-se do acaso, caso em que o erro não carrega informação.
+A comparação empírica entre as duas ordens de apresentação permanece como
+hipótese para trabalhos futuros.
+
+\textbf{Ritmo de leitura.} O retorno automático à tela de repouso ocorria após 30
+segundos de inatividade, intervalo calibrado sobre o ritmo de um leitor fluente.
+Crianças em fase de alfabetização foram devolvidas à tela inicial durante a
+leitura do enunciado, pois o sistema interpretava leitura como abandono. O
+intervalo foi elevado para 180 segundos. O caso registra que parâmetros
+temporais de interface são decisões de acessibilidade cognitiva, e não
+constantes de implementação.
+
+\subsection{Limitações dos Resultados}
+
+Os resultados aqui apresentados são preliminares e estão sujeitos a limitações
+que se declaram explicitamente.
+
+As avaliações de usabilidade envolveram amostras de conveniência, em sessões
+únicas, sem registro audiovisual e sem instrumento estruturado de coleta. Os
+achados têm, portanto, valor \textbf{indicativo e formativo}: são suficientes
+para orientar decisões de projeto --- função que efetivamente cumpriram, ao
+motivar tanto o redesenho da interface quanto a alteração do modelo de
+apresentação do conteúdo ---, mas não autorizam generalização, nem afirmação
+sobre eficácia pedagógica. A ausência de registro impede a reanálise dos dados e
+a extração de métricas objetivas, como tempo de execução por tarefa ou número de
+tentativas até o acerto.
+
+Registre-se, em particular, que os achados da segunda sessão relativos a
+preferência por módulo e a interpretação de enunciados são observações
+qualitativas, obtidas sem contrabalanceamento de ordem nem controle de
+exposição prévia. A concentração de interesse no \textit{quiz}, por exemplo,
+admite explicações alternativas à latência da recompensa, como a novidade do
+módulo ou a própria sequência em que as tarefas foram propostas.
+
+O dimensionamento dos alvos de toque permanece abaixo do recomendado para a
+faixa etária, por restrição da área física do display. Embora nenhuma
+dificuldade motora tenha sido registrada nas sessões, a ausência de observação
+não constitui evidência de adequação, sobretudo em amostra reduzida.
+
+Os testes funcionais, por sua vez, foram executados em ambiente de rede local
+controlado. O comportamento do sistema sob latência elevada, perda de pacotes ou
+indisponibilidade prolongada da API foi tratado por projeto --- com reenvio
+progressivo e degradação controlada --- mas ainda não submetido a verificação
+sistemática sob condições adversas.
+
+Para a etapa final, está prevista nova sessão com registro audiovisual, roteiro
+de tarefas padronizado e formulário de observação, o que permitirá relatar os
+achados de forma reproduzível e acrescentar indicadores quantitativos aos
+qualitativos já obtidos.
+
+\section{Considerações Finais e Próximos Passos}
+
+Esta etapa consolidou a transição do trabalho da especificação para um sistema
+integrado e verificável. Os três módulos encontram-se implementados e
+comunicando-se entre si, e a propriedade arquitetural que organiza o projeto ---
+a ausência de autoridade financeira no dispositivo da criança --- deixou de ser
+uma afirmação de projeto para tornar-se um comportamento observado.
+
+Três aprendizados metodológicos merecem registro. O primeiro é que, em um
+sistema composto por firmware, aplicativo e serviço, os defeitos de maior
+impacto concentraram-se nas fronteiras entre os módulos, e não em seu interior:
+um mesmo conceito de domínio, implementado três vezes em linguagens e paradigmas
+distintos, mostrou-se o ponto mais frágil do conjunto. O segundo é que a
+avaliação com usuários reais, ainda que exploratória e de pequena escala,
+produziu requisitos que a inspeção técnica não havia revelado --- notadamente a
+ruptura de expectativa na área de metas e a intangibilidade do saldo, ambas
+invisíveis para quem conhece o funcionamento do sistema.
+
+O terceiro é consequência da realização de duas sessões separadas por um
+redesenho. Enquanto a interface permaneceu como obstáculo dominante, ela
+monopolizou os achados; removida essa barreira, a segunda sessão revelou
+limitações de outra ordem --- de conteúdo, de validade do instrumento e do
+próprio modelo pedagógico. Avaliações sucessivas não repetem os mesmos achados
+em escala maior: elas acessam camadas distintas do problema.
+
+Os próximos passos concentram-se em cinco frentes. A primeira é a conclusão da
+curadoria do catálogo, contemplando a reescrita em período simples dos 39\% de
+enunciados compostos da faixa de 6 a 7 anos e a extensão dos textos de
+ensinamento às 62 habilidades ainda não cobertas. A segunda é a elaboração de um
+conjunto de enunciados adequados a crianças com Transtorno do Espectro Autista:
+a literatura registra que a interpretação literal é dificuldade documentada
+nessa população \cite{conner2023}, mas também adverte que suprimir toda
+linguagem figurada pode privá-la de oportunidades de aprendizagem
+\cite{skogli2025}; a diretriz adotada, portanto, não é eliminar a figuração, e
+sim remover a carga figurada \emph{alheia ao construto} --- aquela que, presente
+no enunciado, faz o item medir compreensão idiomática em vez de raciocínio
+financeiro. A terceira é a realização de nova sessão de avaliação com registro
+audiovisual e instrumento estruturado, incluindo a comparação entre as ordens de
+apresentação do conteúdo discutidas na Seção 7.5. A quarta é a investigação de
+mecanismos que confiram referente concreto ao saldo, respondendo ao achado de
+intangibilidade. A quinta é a avaliação de um display de maior área útil, única
+via para compatibilizar os alvos de toque com os parâmetros recomendados para a
+faixa etária.
+
+\begin{thebibliography}{99}
+
+\bibitem{serasa_mapa_2024} SERASA EXPERIAN. \textit{Mapa da inadimplência e renegociação de dívidas no Brasil}. 2024.
+\bibitem{serasa_57m_2025} SERASA EXPERIAN. \textit{57 milhões de brasileiros não sabem que estão endividados}. 2025.
+\bibitem{bcb_cidadania_2023} BANCO CENTRAL DO BRASIL. \textit{Cidadania financeira}. 2023.
+\bibitem{bcb_matriz_2022} BANCO CENTRAL DO BRASIL. \textit{Matriz de Educação Financeira: programa Aprender Valor}. Brasília, 2022. Disponível em: \url{https://www.aprendervalor.gov.br}
+\bibitem{srinahyanti2023} SRINAHYANTI; DAMANIK. \textit{The Exigency of Financial Literacy for Young Children: Literature Review}. 2023.
+\bibitem{ventura2017} VENTURA, A. F. A. et al. \textit{Educação financeira infantil}. 2017.
+\bibitem{silveira2022} SILVEIRA, J. M.; MONTOITO, R. \textit{Educação financeira infantil e ludicidade}. 2022.
+\bibitem{piaget1978} PIAGET, J.; INHELDER, B. \textit{A psicologia da criança}. Rio de Janeiro: Bertrand Brasil, 1978.
+\bibitem{ihamaki2018} IHAMÄKI, P.; HELJAKKA, K. \textit{Educational Promises of the Internet of Toys (IoToys)}. 2018.
+\bibitem{mascheroni2019} MASCHERONI, G.; HOLLOWAY, D. \textit{The Internet of Toys: Practices, Affordances and the Political Economy of Children's Play}. 2019.
+\bibitem{revelle2003} REVELLE, G. \textit{Tangible user interfaces for children}. Sesame Workshop, 2003.
+\bibitem{patil2021} PATIL, O. \textit{Gamification of financial literacy for kids}. 2021.
+\bibitem{mischel1972} MISCHEL, W.; EBBESEN, E. B.; ZEISS, A. R. \textit{Cognitive and attentional mechanisms in delay of gratification}. Journal of Personality and Social Psychology, v. 21, n. 2, p. 204--218, 1972.
+\bibitem{livingstone2017} LIVINGSTONE, S. et al. \textit{European evidence log on parental mediation of children's internet use}. 2017.
+\bibitem{zahra2025} ZAHRA, S. et al. \textit{The Impact of Parental Mediation on Children's Digital Content Exposure}. 2025.
+\bibitem{souza2022} SOUZA, J. R. \textit{Gamificação na educação financeira}. 2022.
+\bibitem{costa2024} COSTA, O. B. R. \textit{Gamificação na educação infantil}. 2024.
+\bibitem{yeggus2023} YEGGUS, A. O. R. et al. \textit{Tecnologias na educação financeira: uma abordagem integrada}. 2023.
+\bibitem{ernit2017} ERNIT. \textit{ERNIT: The World's First Smart Piggy Bank}. Dinamarca, 2017. Disponível em: \url{https://www.kickstarter.com/projects/187482891/ernittm-the-smart-piggy-bank}
+\bibitem{greenlight2024} GREENLIGHT. \textit{Greenlight: The money app for families}. 2024. Disponível em: \url{https://greenlight.com}
+\bibitem{gohenry2024} GOHENRY. \textit{GoHenry: Money app and card for kids}. 2024. Disponível em: \url{https://www.gohenry.com}
+\bibitem{tindin2021} TINDIN. \textit{Tindin Educação Financeira: mesada eletrônica gamificada}. 2021. Disponível em: \url{https://tindin.com.br}
+\bibitem{mesadinha2024} MESADINHA. \textit{Mesadinha: educação financeira para crianças}. 2024. Disponível em: \url{https://mesadinha.com.br}
+\bibitem{espressif2024} ESPRESSIF SYSTEMS. \textit{ESP32 Technical Reference Manual}. Versão 5.7. Shanghai, 2024. Disponível em: \url{https://www.espressif.com/documentation/esp32_technical_reference_manual_en.pdf}
+\bibitem{hanna1997} HANNA, L.; RISDEN, K.; ALEXANDER, K. \textit{Guidelines for usability testing with children}. Interactions, v. 4, n. 5, 1997.
+\bibitem{markopoulos2003} MARKOPOULOS, P.; BEKKER, M. \textit{Interaction design and children}. Interacting with Computers, v. 15, n. 2, 2003.
+\bibitem{druin1999} DRUIN, A. \textit{Cooperative inquiry: developing new technologies for children with children}. ACM CHI, 1999.
+\bibitem{nielsen2000} NIELSEN, J. \textit{Why you only need to test with 5 users}. Nielsen Norman Group, 2000.
+\bibitem{vatavu2015} VATAVU, R.-D.; CRAMARIUC, G.; SCHIPOR, O. A. \textit{Touch interaction for children aged 3 to 6 years: Experimental findings and relationship to motor skills}. International Journal of Human-Computer Studies, v. 74, p. 54--76, 2015.
+\bibitem{nng_children} NIELSEN NORMAN GROUP. \textit{Design for Kids Based on Their Stage of Physical Development}. Disponível em: \url{https://www.nngroup.com/articles/children-ux-physical-development/}
+\bibitem{conner2023} CONNER, C. et al. \textit{Planning and Implementing Effective Language and Reading Comprehension Instructional Techniques for Students with Autism Spectrum Disorder and Cognitive Disabilities}. The Reading Teacher, 2023.
+\bibitem{skogli2025} SKOGLI-CHRISTENSEN, B.; LEFSTAD, K. T.; MOUFACK, M. F.; CHAHBOUN, S. \textit{Opening New Worlds of Meaning --- A Scoping Review of Figurative Language in Autism Spectrum Disorder}. Behavioral Sciences, v. 15, n. 11, art. 1556, 2025.
+
+\end{thebibliography}
+
+\end{document}
